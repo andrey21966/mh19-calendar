@@ -1,0 +1,102 @@
+.github/workflows/update-calendar.yml
+
+name: Update calendar data
+
+on:
+  schedule:
+    - cron: "17 */3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-calendar:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Get repository files
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install libraries
+        run: pip install requests icalendar recurring-ical-events
+
+      - name: Download and convert calendar
+        env:
+          ICS_URL: ${{ secrets.YANDEX_ICS_URL }}
+        run: |
+          python - <<'PY'
+          import os
+          import json
+          import requests
+          from datetime import datetime, timedelta, timezone
+          from icalendar import Calendar
+          import recurring_ical_events
+
+          url = os.environ.get("ICS_URL")
+          if not url:
+              raise RuntimeError("Secret YANDEX_ICS_URL is not configured")
+
+          response = requests.get(url, timeout=30)
+          response.raise_for_status()
+
+          calendar = Calendar.from_ical(response.content)
+
+          now = datetime.now(timezone.utc)
+          start = now - timedelta(days=90)
+          end = now + timedelta(days=365)
+
+          components = recurring_ical_events.of(calendar).between(start, end)
+
+          events = []
+
+          for item in components:
+              dtstart = item.get("dtstart")
+              if not dtstart:
+                  continue
+
+              start_value = dtstart.dt
+              dtend = item.get("dtend")
+              end_value = dtend.dt if dtend else start_value
+
+              all_day = not isinstance(start_value, datetime)
+
+              events.append({
+                  "id": str(item.get("uid", "")),
+                  "title": str(item.get("summary", "Без названия")),
+                  "description": str(item.get("description", "")),
+                  "location": str(item.get("location", "")),
+                  "start": start_value.isoformat(),
+                  "end": end_value.isoformat(),
+                  "allDay": all_day
+              })
+
+          events.sort(key=lambda event: event["start"])
+
+          os.makedirs("data", exist_ok=True)
+
+          with open("data/events.json", "w", encoding="utf-8") as file:
+              json.dump(
+                  {"updated": now.isoformat(), "events": events},
+                  file,
+                  ensure_ascii=False,
+                  indent=2
+              )
+
+          print(f"Saved {len(events)} events")
+          PY
+
+      - name: Save updated calendar
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/events.json
+          git diff --cached --quiet || (
+            git commit -m "Update calendar events" &&
+            git push
+          )
