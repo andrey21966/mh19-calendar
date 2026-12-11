@@ -1,0 +1,68 @@
+
+name: Test Yandex Calendar Write
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test-write:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install CalDAV library
+        run: pip install caldav
+
+      - name: Create and delete test event
+        env:
+          YANDEX_CALDAV_USER: ${{ secrets.YANDEX_CALDAV_USER }}
+          YANDEX_CALDAV_PASSWORD: ${{ secrets.YANDEX_CALDAV_PASSWORD }}
+        run: |
+          python - <<'PY'
+          import os
+          from datetime import datetime
+          from caldav import DAVClient
+
+          print("Подключаемся к Яндекс Календарю...")
+
+          with DAVClient(
+              url="https://caldav.yandex.ru",
+              username=os.environ["YANDEX_CALDAV_USER"],
+              password=os.environ["YANDEX_CALDAV_PASSWORD"]
+          ) as client:
+
+              principal = client.principal()
+              calendars = principal.calendars()
+
+              target = next(
+                  (c for c in calendars
+                   if c.get_display_name().strip() == "МЦ- Черногорск"),
+                  None
+              )
+
+              if target is None:
+                  raise Exception("Рабочий календарь не найден!")
+
+              print("Найден календарь:", target.get_display_name())
+              print("Создаём тестовое событие...")
+
+              event = target.add_event(
+                  dtstart=datetime(2030, 1, 1, 12, 0),
+                  dtend=datetime(2030, 1, 1, 12, 15),
+                  summary="ТЕСТ — Проверка интеграции бронирования",
+                  location="ТЕСТОВОЕ СОБЫТИЕ",
+                  description="Автоматический тест CalDAV. Не является реальным бронированием."
+              )
+
+              print("Событие создано.")
+
+              print("Удаляем тестовое событие...")
+              event.delete()
+
+              print("Тестовое событие успешно удалено.")
+              print("Проверка записи и удаления завершена!")
+          PY
