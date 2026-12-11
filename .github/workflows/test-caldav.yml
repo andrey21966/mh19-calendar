@@ -1,0 +1,50 @@
+
+name: Test Yandex CalDAV
+
+on:
+  workflow_dispatch:
+
+jobs:
+  test-connection:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install CalDAV library
+        run: pip install caldav
+
+      - name: Check Yandex connection
+        env:
+          YANDEX_CALDAV_USER: ${{ secrets.YANDEX_CALDAV_USER }}
+          YANDEX_CALDAV_PASSWORD: ${{ secrets.YANDEX_CALDAV_PASSWORD }}
+        run: |
+          python - <<'PY'
+          import os
+          from caldav import DAVClient
+
+          username = os.environ["YANDEX_CALDAV_USER"]
+          password = os.environ["YANDEX_CALDAV_PASSWORD"]
+
+          print("Подключаемся к Яндекс Календарю...")
+
+          with DAVClient(
+              url="https://caldav.yandex.ru",
+              username=username,
+              password=password
+          ) as client:
+              principal = client.principal()
+              calendars = principal.calendars()
+
+              print("Подключение успешно!")
+              print("Найденные календари:")
+
+              for calendar in calendars:
+                  print("-", calendar.name)
+
+              if not calendars:
+                  print("Календари не найдены.")
+          PY
